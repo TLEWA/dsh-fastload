@@ -124,12 +124,12 @@ npx --yes --package=github:TLEWA/dsh-plugin-ci#v1 dsh-ci-gate
 npm test
 ```
 
-4. 开 PR 并按模板勾选；`ci / ci-ok` 通过后由维护者合并。改 CI、AGENTS 或 PR 模板必须加
-   `ci-change`；`human-approved` 只能由人加，模型不得自行添加。
+4. 开 PR 并按模板勾选；维护者须对当前提交实际审阅并批准。改 CI、AGENTS 或 PR 模板仍必须加 `ci-change`，`human-approved` 仍须对应同一提交的真实人工批准。标签齐全且 `ci / ci-ok` 与 `pr-guard / guard` 均通过后，默认由维护者合并。
+   只有本仓已生效规则与实际采用的中心 `@v1` [流程](https://github.com/TLEWA/dsh-plugin-ci/blob/v1/PROCESS.md) 均允许时，维护者才可就指定仓库、PR、完整 head SHA，分别授权代理代加指定标签或合并。代理不得代作审阅或批准、不得绕过检查。迁移本条的 PR 仍按迁移前已生效的规则，由维护者亲自加所需标签并合并。
 
 ## 发布
 
-只由维护者打 tag 触发 `release.yml`。模型不得执行 `npm publish`、不得改版本号（除非在
+默认由维护者打版本 tag 触发 `release.yml`。版本 PR 合并后，只有本仓已生效规则与实际采用的中心流程均允许，且维护者另行明确授权指定仓库、版本、tag 与完整 `main` SHA，代理才可创建一次指定 tag；发布仍由 `release.yml` 完成。模型不得执行 `npm publish`、不得改版本号（除非在
 `release/` 分支上且被明确要求）。
 
 <!-- dsh-review-policy:v1:start -->
