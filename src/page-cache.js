@@ -74,6 +74,7 @@ export function createPageCache(options) {
   const root = path.join(dir, CACHE_SUBDIR);
   let lastPrune = 0;
   let writeChain = Promise.resolve();
+  const deletedSessions = new Set();
 
   const iso = () => new Date().toISOString();
 
@@ -114,7 +115,7 @@ export function createPageCache(options) {
    * @returns {Promise<{hit: boolean, revision?: string, key?: string, opening?: object}>}
    */
   async function lookup(sessionId, variant) {
-    if (!enabled) return { hit: false };
+    if (!enabled || deletedSessions.has(sessionId)) return { hit: false };
     let observed;
     try {
       observed = await persistence.stat(sessionId);
@@ -123,7 +124,7 @@ export function createPageCache(options) {
       return { hit: false };
     }
     const revision = observed && observed.revision;
-    if (!revision) return { hit: false };
+    if (!revision || deletedSessions.has(sessionId)) return { hit: false };
     const key = digest(JSON.stringify([PAGE_CACHE_VERSION, sessionId, String(revision), variant]));
     try {
       let file;
@@ -145,7 +146,7 @@ export function createPageCache(options) {
         void fsp.rm(corrupt, { force: true }).catch(() => {});
         return { hit: false, revision, key };
       }
-      if (entry === undefined) return { hit: false, revision, key };
+      if (entry === undefined || deletedSessions.has(sessionId)) return { hit: false, revision, key };
       if (!entry || entry.v !== ENVELOPE_VERSION || entry.sid !== sessionId || String(entry.rev) !== String(revision) || entry.key !== key || !entry.opening || typeof entry.opening !== 'object') {
         stats.invalid += 1;
         if (file !== undefined) void fsp.rm(file, { force: true }).catch(() => {});
@@ -203,11 +204,13 @@ export function createPageCache(options) {
    * @param {object} opening
    */
   function store(sessionId, revision, key, opening) {
-    if (!enabled || typeof revision !== 'string' || revision === '' || !key || !opening) return;
+    if (!enabled || deletedSessions.has(sessionId) || typeof revision !== 'string' || revision === '' || !key || !opening) return;
     writeChain = writeChain.then(async () => {
+      if (deletedSessions.has(sessionId)) return;
       try {
         const text = JSON.stringify({ v: ENVELOPE_VERSION, sid: sessionId, rev: String(revision), key, at: iso(), opening });
         const encoded = await encode(text);
+        if (deletedSessions.has(sessionId)) return;
         await fsp.mkdir(root, { recursive: true });
         const target = path.join(root, key + '.json' + encoded.ext);
         const tmp = target + '.tmp-' + process.pid;
@@ -221,6 +224,40 @@ export function createPageCache(options) {
         if (debug) process.stderr.write('[fl] page cache write failed: ' + error + '\n');
       }
     });
+  }
+
+  /** Only the Host's confirmed permanent-deletion event may call this.
+   * Block late stores immediately, then serialize removal behind pending writes.
+   * The envelope identifies every revision and window variant without guessing
+   * from names; unreadable entries and unrelated files are left alone.
+   */
+  function removeSessions(sessionIds) {
+    if (!Array.isArray(sessionIds)) return writeChain;
+    const ids = new Set(sessionIds.filter(id => typeof id === 'string' && id !== ''));
+    if (ids.size === 0) return writeChain;
+    for (const id of ids) deletedSessions.add(id);
+    writeChain = writeChain.then(async () => {
+      try {
+        const entries = await fsp.readdir(root, { withFileTypes: true });
+        for (const file of entries) {
+          if (!file.isFile() || !/^[a-f0-9]{32}\.json\.(?:zst|gz)$/.test(file.name)) continue;
+          const target = path.join(root, file.name);
+          try {
+            const entry = await readEntry(target);
+            if (entry?.v === ENVELOPE_VERSION && ids.has(entry.sid) &&
+                file.name.startsWith(entry.key + '.json.')) {
+              await fsp.rm(target, { force: true });
+              stats.dropped += 1;
+            }
+          } catch (error) {
+            if (error?.code !== 'ENOENT') stats.errors += 1;
+          }
+        }
+      } catch (error) {
+        if (error?.code !== 'ENOENT') stats.errors += 1;
+      }
+    });
+    return writeChain;
   }
 
   function evict(key) {
@@ -238,6 +275,7 @@ export function createPageCache(options) {
     lookup,
     store,
     evict,
+    removeSessions,
     /** Wait for pending writes (tests + shutdown). */
     async flush() { await writeChain; },
     snapshot() { return { ...stats, enabled, dir: root }; },

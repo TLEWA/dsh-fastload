@@ -784,7 +784,18 @@ export function apply(ctx, options) {
             logger: ctx.logger,
             state,
           });
+          let offDeleted;
+          try {
+            const listen = typeof c.on === 'function'
+              ? c.on.bind(c)
+              : typeof ctx.on === 'function' ? ctx.on.bind(ctx) : null;
+            offDeleted = listen?.('workspace/session-deleted', (request) =>
+              pageCache.removeSessions(request?.sessionIds), { global: true });
+          } catch {
+            // Older Hosts may not expose this notification; keep the cache usable.
+          }
           const flush = () => {
+            try { if (typeof offDeleted === 'function') offDeleted(); } catch {}
             try {
               void pageCache.flush();
             } catch {}

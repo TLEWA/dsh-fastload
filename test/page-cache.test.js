@@ -127,3 +127,33 @@ test('stays disabled without a persistence service', async () => {
   assert.equal(cache.enabled, false);
   assert.equal((await cache.lookup('s1', 'v1')).hit, false);
 });
+
+test('confirmed deletion removes every stored revision and variant, rejects queued and late writes, and preserves another session', async () => {
+  await withCache(async ({ cache, persistence, dir }) => {
+    assert.equal(typeof cache.removeSessions, 'function');
+    const a1 = await cache.lookup('a', 'v1');
+    cache.store('a', a1.revision, a1.key, page(2));
+    const b = await cache.lookup('b', 'v1');
+    cache.store('b', b.revision, b.key, page(4));
+    await cache.flush();
+    const bFile = (await fs.readdir(cache.dir)).find(name => name.startsWith(b.key + '.'));
+    const bBytes = await fs.readFile(path.join(cache.dir, bFile));
+    persistence.revise('rev-2');
+    const a2 = await cache.lookup('a', 'v2');
+    cache.store('a', a2.revision, a2.key, page(3));
+    await cache.flush();
+    const a3 = await cache.lookup('a', 'v3');
+    cache.store('a', a3.revision, a3.key, page(5));
+    const removing = cache.removeSessions(['a']);
+    cache.store('a', a1.revision, a1.key, page(2));
+    await removing;
+    await cache.flush();
+    assert.deepEqual(await fs.readdir(cache.dir), [bFile]);
+    assert.deepEqual(await fs.readFile(path.join(cache.dir, bFile)), bBytes);
+    assert.equal((await cache.lookup('a', 'v2')).hit, false);
+    persistence.revise('rev-1');
+    const restarted = createPageCache({ persistence, dir });
+    assert.equal((await restarted.lookup('a', 'v1')).hit, false);
+    assert.equal((await restarted.lookup('b', 'v1')).hit, true);
+  });
+});
