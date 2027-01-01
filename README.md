@@ -74,6 +74,7 @@ firstAnchor 看起来很快，实际上是一个空页。
   命中时先发缓存页面，真实 `follow` 仍在后台构建，用 cursor 对齐后续事件；
   对不齐就丢弃缓存，绝不下发第二个 snapshot。只缓存**稳定页**：首帧还带着
   进行中的 assistant attempt 时不落盘，因为下一个 chunk 就会让这份快照作废。
+  支持宿主永久删除通知且页缓存开启时，按确认删除的会话 ID 尽力移除所有可识别的首屏快照，阻止本进程迟到的写入；归档或临时释放不做删除。旧宿主、插件未运行、损坏或其他进程写入的缓存不保证被清理。
 - 运行期小页：Agent 正在输出（`running`）时，初始页窗口收缩到
   `DSH_FASTLOAD_RUNNING_MAX_MESSAGES`（默认 24）条消息，并默认跳过页缓存
   （`DSH_FASTLOAD_RUNNING_PAGE_CACHE=0`）。工具密集的 turn 里 100 条消息可以是

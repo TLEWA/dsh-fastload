@@ -944,7 +944,7 @@ test('releases idle refresh listeners when a later registration throws', async (
         assert.equal(state.idleRefresh.active, false);
         assert.match(state.idleRefresh.disabledReason, /agent\/status registration failed/);
         assert.equal(t.offCalls(), 1, 'the already-registered session/event listener was released');
-        assert.equal(t.registrations.length, 0);
+        assert.deepEqual(t.registrations.map(entry => entry.name), ['workspace/session-deleted'], 'page-cache deletion listener is independent of idle refresh');
         assert.equal(t.listenerCount('session/event'), 0);
         assert.equal(t.listenerCount('agent/status'), 0);
         assert.equal(t.listenerCount('session/disposed'), 0);
@@ -1391,4 +1391,49 @@ test('an idle Session keeps the canonical window and still caches its page', asy
   } finally {
     await cleanupDir(dir);
   }
+});
+test('page cache follows confirmed permanent removal only and unsubscribes on dispose', async () => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'dsh-fastload-delete-'));
+  const persistence = { stat: async () => ({ revision: 'rev-1' }), open: async () => ({}) };
+  try {
+    await withEnv({ DSH_FASTLOAD_ENABLED: '1', DSH_FASTLOAD_PAGE_CACHE: '1',
+      DSH_FASTLOAD_CACHE_DIR: dir, DSH_FASTLOAD_IDLE_CACHE_REFRESH: '0' }, async () => {
+      const t = makeContext({ services: { sessionPersistence: persistence } });
+      apply(t.ctx);
+      const cache = globalThis.__DSH_FASTLOAD__.pageCache;
+      const a = await cache.lookup('a', 'v1'), b = await cache.lookup('b', 'v1');
+      cache.store('a', a.revision, a.key, cachedPage());
+      cache.store('b', b.revision, b.key, cachedPage());
+      await cache.flush();
+      t.emit('session/disposed', {id:'a'});
+      t.emit('workspace/session-archived', {sessionId:'a'});
+      assert.equal((await cache.lookup('a', 'v1')).hit, true);
+      t.emit('workspace/session-deleted', {sessionIds:['a']});
+      await cache.flush();
+      assert.equal((await cache.lookup('a', 'v1')).hit, false);
+      assert.equal((await cache.lookup('b', 'v1')).hit, true);
+      assert.equal(t.listenerCount('workspace/session-deleted'), 1);
+      t.dispose();
+      assert.equal(t.listenerCount('workspace/session-deleted'), 0);
+    });
+  } finally { await cleanupDir(dir); }
+});
+
+test('an unavailable permanent-deletion event does not disable the cache on older hosts', async () => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'dsh-fastload-delete-legacy-'));
+  const persistence = { stat: async () => ({ revision: 'rev-1' }), open: async () => ({}) };
+  try {
+    await withEnv({ DSH_FASTLOAD_ENABLED: '1', DSH_FASTLOAD_PAGE_CACHE: '1',
+      DSH_FASTLOAD_CACHE_DIR: dir, DSH_FASTLOAD_IDLE_CACHE_REFRESH: '0' }, async () => {
+      const t = makeContext({ services: { sessionPersistence: persistence }, onThrowsAt: 'workspace/session-deleted' });
+      apply(t.ctx);
+      const cache = globalThis.__DSH_FASTLOAD__.pageCache;
+      const a = await cache.lookup('a', 'v1');
+      cache.store('a', a.revision, a.key, cachedPage());
+      await cache.flush();
+      assert.equal((await cache.lookup('a', 'v1')).hit, true);
+      assert.equal(t.listenerCount('workspace/session-deleted'), 0);
+      t.dispose();
+    });
+  } finally { await cleanupDir(dir); }
 });

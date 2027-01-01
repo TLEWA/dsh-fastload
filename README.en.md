@@ -100,6 +100,7 @@ the log files themselves are never modified.
   snapshot is never emitted. Only settled pages are cached: a first frame whose
   assistant baseline still has an active attempt is not stored, because the next
   chunk already makes that snapshot stale.
+  With the page cache enabled and a Host permanent-deletion notification, Fastload removes identifiable opening snapshots for the confirmed Session IDs on a best-effort basis and blocks late writes in the same process. Archiving or temporary release does not purge pages; older Hosts, inactive plugins, unreadable entries or other process writes are not guaranteed to be cleaned.
 - Running-session window: while the Agent is streaming (`running`), the initial
   page shrinks to `DSH_FASTLOAD_RUNNING_MAX_MESSAGES` (24) messages and the page
   cache is skipped by default (`DSH_FASTLOAD_RUNNING_PAGE_CACHE=0`). A

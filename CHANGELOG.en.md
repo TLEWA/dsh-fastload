@@ -7,6 +7,10 @@ All notable changes are documented here. Versions follow
 
 ## [Unreleased]
 
+### Fixed
+
+- For a Host-confirmed permanent deletion with the page cache enabled, remove identifiable derived opening pages and block late writes in the same process; preserve archived and unrelated Sessions.
+
 ## [0.3.3] - 2026-11-22
 
 ### Added
